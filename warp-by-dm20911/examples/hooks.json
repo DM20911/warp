@@ -1,0 +1,11 @@
+{
+  "PreLaunch": [
+    { "command": "echo \"[wbd] launching $WBD_PROVIDER ($WBD_MODEL)\" >> ~/.config/warp-by-dm20911/session.log" }
+  ],
+  "PostLaunch": [
+    { "command": "osascript -e 'display notification \"Session ended: '$WBD_PROVIDER'\" with title \"warp-by-dm20911\"'" }
+  ],
+  "OnError": [
+    { "command": "echo \"[wbd] $WBD_PROVIDER exited with $WBD_EXIT at $(date)\" >> ~/.config/warp-by-dm20911/errors.log" }
+  ]
+}

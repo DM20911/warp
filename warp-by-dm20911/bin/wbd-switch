@@ -1,0 +1,96 @@
+#!/bin/sh
+# Inline model/provider switcher.
+# Usage:
+#   wbd-switch              -> interactive dropdown
+#   wbd-switch model <id>   -> set model for current provider
+#   wbd-switch provider     -> relaunch ai-pick (full provider change)
+#
+# For Claude: writes "model" field in ~/.claude/settings.json.
+# For others: writes ~/.config/warp-by-dm20911/state and exports for next launch.
+
+set -e
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$ROOT/lib/models.sh"
+
+STATE_DIR="$HOME/.config/warp-by-dm20911"
+STATE_FILE="$STATE_DIR/state"
+mkdir -p "$STATE_DIR"
+
+cyan()  { printf '\033[0;36m%s\033[0m' "$1"; }
+mag()   { printf '\033[1;35m%s\033[0m' "$1"; }
+green() { printf '\033[0;32m%s\033[0m' "$1"; }
+dim()   { printf '\033[2m%s\033[0m'   "$1"; }
+red()   { printf '\033[0;31m%s\033[0m' "$1"; }
+
+provider="${WBD_PROVIDER:-$(grep -E '^provider=' "$STATE_FILE" 2>/dev/null | cut -d= -f2)}"
+[ -z "$provider" ] && provider="claude"
+
+list_for_provider() {
+  case "$1" in
+    claude|claudedemon) models_claude ;;
+    gemini)             models_gemini ;;
+    openai)             models_openai ;;
+    lan)                models_lan    ;;
+  esac
+}
+
+apply_claude_model() {
+  m="$1"
+  settings="$HOME/.claude/settings.json"
+  if [ ! -f "$settings" ]; then
+    echo "{}" > "$settings"
+  fi
+  tmp=$(mktemp)
+  jq --arg m "$m" '. + {model: $m}' "$settings" > "$tmp" && mv "$tmp" "$settings"
+  green "✓ Claude model set to $m (use /model in TUI or restart)"; printf '\n'
+}
+
+apply_generic_model() {
+  prov="$1"; m="$2"
+  # rewrite STATE_FILE preserving other keys
+  tmp=$(mktemp)
+  : > "$tmp"
+  if [ -f "$STATE_FILE" ]; then
+    grep -v "^${prov}_model=" "$STATE_FILE" >> "$tmp" || true
+  fi
+  echo "${prov}_model=$m" >> "$tmp"
+  echo "provider=$prov"   >> "$tmp"
+  mv "$tmp" "$STATE_FILE"
+  green "✓ $prov model set to $m (active on next session)"; printf '\n'
+}
+
+dropdown() {
+  mag "  ╭─ switch model ─ provider: "; cyan "$provider"; mag " ─╮"; printf '\n'
+  i=1
+  list_for_provider "$provider" | while IFS='|' read -r id desc; do
+    [ -z "$id" ] && continue
+    printf '  %s %s  %s\n' "$(cyan "[$i]")" "$id" "$(dim "$desc")"
+    i=$((i+1))
+  done
+  printf '  %s %s\n' "$(cyan '[p]')" "$(dim 'change provider')"
+  printf '  %s %s\n' "$(cyan '[q]')" "$(dim 'cancel')"
+  printf '  ➜ '
+  read -r choice
+  case "$choice" in
+    p|P) exec "$ROOT/bin/ai-pick" ;;
+    q|Q|"") exit 0 ;;
+  esac
+  selected=$(list_for_provider "$provider" | sed -n "${choice}p" | cut -d'|' -f1)
+  [ -z "$selected" ] && { red "invalid"; printf '\n'; exit 1; }
+  case "$provider" in
+    claude|claudedemon) apply_claude_model "$selected" ;;
+    *) apply_generic_model "$provider" "$selected"     ;;
+  esac
+}
+
+case "$1" in
+  "")        dropdown ;;
+  model)     [ -z "$2" ] && { red "usage: wbd-switch model <id>"; exit 1; }
+             case "$provider" in
+               claude|claudedemon) apply_claude_model "$2" ;;
+               *)                  apply_generic_model "$provider" "$2" ;;
+             esac
+             ;;
+  provider)  exec "$ROOT/bin/ai-pick" ;;
+  *)         red "unknown subcommand: $1"; exit 1 ;;
+esac

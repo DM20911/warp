@@ -1,0 +1,14 @@
+#!/bin/sh
+# wbd-cost — show usage / record a session.
+#   wbd-cost              -> 7-day report
+#   wbd-cost today        -> today's total
+#   wbd-cost record <provider> <model> <in> <out> [cache_r] [cache_w]
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$ROOT/lib/cost.sh"
+
+case "$1" in
+  ""|report) cost_report ;;
+  today)     echo "today: \$$(cost_today)" ;;
+  record)    shift; cost_record "$@" ;;
+  *)         echo "unknown: $1"; exit 1 ;;
+esac
